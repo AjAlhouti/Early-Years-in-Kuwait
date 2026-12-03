@@ -144,6 +144,6 @@ including the presentation. The choice is saved in the browser; "Copy link" carr
 ## Notes
 
 - `maplibre-gl` is pinned to v5: deck.gl 9.4's interleaved mode does not work with MapLibre 6 yet.
-- The map uses MapLibre's globe projection (set in `src/map/style.ts`); it flattens by itself when zoomed in.
+- The map is a globe when zoomed out and flat when zoomed in (`GLOBE_ZOOM` in `src/map/SchoolMap.tsx`): deck.gl's 3D columns flicker on the globe while the camera moves.
 - The Gulf is labelled "Arabian Gulf" on purpose (`src/map/style.ts`).
 - Governorate and country boundaries: [geoBoundaries](https://www.geoboundaries.org) (ODbL).

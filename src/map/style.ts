@@ -233,8 +233,6 @@ export function buildStyle(theme: MapTheme, lang: Lang = 'en'): StyleSpecificati
   return {
     version: 8,
     glyphs: GLYPHS,
-    // A globe from far out; MapLibre flattens it into the usual map as the camera comes down.
-    projection: { type: 'globe' },
     sky: { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.9, 3, 0.5, 4.2, 0.22, 6, 0] },
     light: { anchor: 'map', position: [1.5, 90, 80] },
     sources: {

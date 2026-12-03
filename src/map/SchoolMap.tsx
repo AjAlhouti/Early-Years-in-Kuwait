@@ -28,6 +28,10 @@ export const KUWAIT_VIEW = { longitude: 47.82, latitude: 29.27, zoom: 9.35, pitc
 // The intro opens on the whole Earth and comes down to Kuwait.
 export const SPACE_VIEW = { longitude: 8, latitude: 12, zoom: 2.15, pitch: 0, bearing: 0 };
 export const INTRO_SECONDS = 4;
+// The map is a globe from far out and the usual flat map up close: the globe is switched off
+// above the first zoom and back on below the second. (The 3D columns of the coverage view
+// flicker on the globe while the camera moves, and up close there is no curve to see anyway.)
+const GLOBE_ZOOM: [number, number] = [8.6, 8.2];
 // Below this zoom the Gulf overview shows a column per hexagon; above it, every school.
 const OVERVIEW_ZOOM: [number, number] = [6.3, 7.4];
 // Circumradius of the overview hexagons (scripts/scrape/build-gulf.mjs) and the column height per √school.
@@ -129,6 +133,7 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
   const reducedMotion = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const time = useClock(!reducedMotion);
   const [zoom, setZoom] = useState(skipIntro ? KUWAIT_VIEW.zoom : SPACE_VIEW.zoom);
+  const [globe, setGlobe] = useState(!(skipIntro && place === 'kw'));
   const mapStyle = useMemo(() => buildStyle(theme, lang), [theme, lang]);
   const paint = themePaint(theme);
   const dark = theme !== 'day';
@@ -429,7 +434,12 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
         if (import.meta.env.DEV) Object.assign(window, { __map: e.target });
         onLoad();
       }}
-      onMove={(e) => setZoom(e.viewState.zoom)}
+      projection={globe ? 'globe' : 'mercator'}
+      onMove={(e) => {
+        const z = e.viewState.zoom;
+        setZoom(z);
+        setGlobe((on) => (z > GLOBE_ZOOM[0] ? false : z < GLOBE_ZOOM[1] ? true : on));
+      }}
       onMouseMove={(e) => {
         if (!countriesClickable) return;
         const cc = countryAt(e.features);
