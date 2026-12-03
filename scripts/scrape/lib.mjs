@@ -59,6 +59,9 @@ export async function launch({ headless = arg('headed') !== true, photos = false
     const req = route.request();
     const type = req.resourceType();
     if (type === 'media' || type === 'font') return route.abort();
+    // Map tiles, marker icons and usage logging are most of the requests a page makes (60–90 per
+    // place) and none of them are needed for the side panel or the result list.
+    if (/google\.com\/(maps\/vt\/|maps\/preview\/log204|gen_204|log\?)/.test(req.url())) return route.abort();
     // Only the hero photo (a w408-sized image) is let through; thumbnails stay blocked.
     if (type === 'image' && !(photos && /googleusercontent\.com\/.*=w4\d\d-h\d+/.test(req.url()))) return route.abort();
     return route.continue();
@@ -104,8 +107,8 @@ export function parsePlaceHref(href) {
  * Search `query` with the map centred on lat/lng at `zoom`, scroll the result
  * list to the end and return every result card.
  */
-export async function searchArea(page, query, lat, lng, zoom) {
-  const url = `https://www.google.com/maps/search/${encodeURIComponent(query)}/@${lat.toFixed(6)},${lng.toFixed(6)},${zoom}z?hl=en&gl=kw`;
+export async function searchArea(page, query, lat, lng, zoom, gl = 'kw') {
+  const url = `https://www.google.com/maps/search/${encodeURIComponent(query)}/@${lat.toFixed(6)},${lng.toFixed(6)},${zoom}z?hl=en&gl=${gl}`;
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await checkBlocked(page);
 
@@ -157,9 +160,9 @@ export async function searchArea(page, query, lat, lng, zoom) {
 export async function placeDetails(page, href) {
   const url = new URL(href);
   url.searchParams.set('hl', 'en');
-  await page.goto(url.toString(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.goto(url.toString(), { waitUntil: 'domcontentloaded', timeout: 25000 });
   await checkBlocked(page);
-  await page.waitForSelector('h1', { timeout: 20000 });
+  await page.waitForSelector('h1', { timeout: 15000 });
   // Phone/address rows and the hero photo render a moment after the title.
   await page.waitForSelector('button[data-item-id="address"], button[data-item-id^="phone"]', { timeout: 4000 }).catch(() => {});
   await page.waitForSelector('button[jsaction*="heroHeaderImage"] img', { timeout: 1500 }).catch(() => {});

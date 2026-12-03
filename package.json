@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "scrape:discover": "node scripts/scrape/discover.mjs",
     "scrape:details": "node scripts/scrape/details.mjs",
-    "scrape:build": "node scripts/scrape/build.mjs"
+    "scrape:build": "node scripts/scrape/build.mjs",
+    "scrape:gulf": "node scripts/scrape/gulf.mjs",
+    "scrape:build-gulf": "node scripts/scrape/build-gulf.mjs"
   },
   "devDependencies": {
     "@mapbox/vector-tile": "^3.0.0",
