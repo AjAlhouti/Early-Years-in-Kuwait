@@ -1,21 +1,31 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, Pause, Play, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { useWords } from '../lib/i18n';
+import { COUNTRIES } from '../lib/countries';
+import { regionNames, useWords } from '../lib/i18n';
 import { GOVERNORATES, KINDS, KIND_ORDER } from '../lib/meta';
-import type { Kind, Sector } from '../lib/types';
+import type { CountryCode, Kind, Sector } from '../lib/types';
+import { CountryMark } from './CountryMark';
 
 export interface Slide {
-  /** 'overview', 'grid', or a governorate key. */
+  /** 'overview', 'grid', 'gaps', a governorate key, 'next', a country code, or 'gulf'. */
   id: string;
+  /** Kuwait's slides are today; the Gulf's are what comes next. */
+  phase: 'now' | 'next';
   count: number;
   share: number;
   threads: number;
   kinds: Record<Kind, number>;
-  sectors: Record<Sector, number>;
+  /** Government and private, where known (Kuwait). */
+  sectors?: Record<Sector, number>;
   /** The coverage slide: children under five, and those more than 2 km from a school. */
   children?: number;
   farChildren?: number;
+  /** A next-phase country's slide: its largest cities. */
+  country?: CountryCode;
+  cities?: { key: string; count: number }[];
+  /** The slides about several countries: each one's schools. */
+  countries?: { code: CountryCode; count: number }[];
 }
 
 interface Props {
@@ -30,23 +40,34 @@ const TITLES: Record<string, { en: string; ar: string }> = {
   overview: { en: 'Early years in Kuwait', ar: 'الطفولة المبكرة في الكويت' },
   grid: { en: 'One connected grid', ar: 'شبكة واحدة مترابطة' },
   gaps: { en: 'Where the gaps are', ar: 'أين الفجوات' },
+  next: { en: 'Next: the Gulf', ar: 'التالي: الخليج' },
+  gulf: { en: 'One map for the Gulf', ar: 'خريطة واحدة للخليج' },
   ...GOVERNORATES,
+  ...Object.fromEntries(Object.values(COUNTRIES).map((c) => [c.code, { en: c.en, ar: c.ar }])),
 };
 
 export function PresentationOverlay({ slides, index, onIndex, onExit }: Props) {
-  const { lang, t } = useWords();
+  const { lang, t, country } = useWords();
   const [playing, setPlaying] = useState(false);
   const slide = slides[index];
   const last = slides.length - 1;
   const other = lang === 'ar' ? 'en' : 'ar';
+  const others = slide.countries?.filter((c) => COUNTRIES[c.code].phase === 'next') ?? [];
   const summary =
     slide.id === 'gaps'
       ? t.gapsSummary(slide.farChildren ?? 0)
       : slide.id === 'overview'
-      ? t.overviewSummary(slide.count)
-      : slide.id === 'grid'
-        ? t.gridSummary(slide.threads)
-        : t.governorateSummary(slide.count, Math.round(slide.share * 100));
+        ? t.overviewSummary(slide.count)
+        : slide.id === 'grid'
+          ? t.gridSummary(slide.threads)
+          : slide.id === 'next'
+            ? t.nextSummary(slide.count, others.length)
+            : slide.id === 'gulf'
+              ? t.gulfSummary(slide.count, slide.countries?.length ?? 0)
+              : slide.country
+                ? t.countrySummary(slide.count)
+                : t.governorateSummary(slide.count, Math.round(slide.share * 100));
+  const accent = slide.phase === 'next' ? 'var(--next)' : 'var(--ink-muted)';
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -84,6 +105,15 @@ export function PresentationOverlay({ slides, index, onIndex, onExit }: Props) {
             animate={{ opacity: 1, y: 0, transition: { duration: 0.7, delay: 0.5, ease: [0.2, 0.7, 0.2, 1] } }}
             exit={{ opacity: 0, y: -8, transition: { duration: 0.3 } }}
           >
+            {/* Which horizon the slide belongs to: what is live today, or what comes next. */}
+            <p className={`mb-3 flex items-center gap-2 text-[12px] font-normal uppercase ${lang === 'ar' ? 'text-[14px]' : 'tracking-[0.16em]'}`} style={{ color: accent }}>
+              {slide.phase === 'now' ? (
+                <span className="live-dot" aria-hidden />
+              ) : (
+                <span className="size-2 rounded-full border border-dashed" style={{ borderColor: accent }} aria-hidden />
+              )}
+              {slide.phase === 'now' ? t.today : t.nextPhase}
+            </p>
             <div className="inline-flex flex-col">
               <h2 className={`text-[56px] leading-none text-ink ${lang === 'ar' ? 'font-light' : 'font-extralight tracking-[-0.025em]'}`}>
                 {TITLES[slide.id][lang]}
@@ -101,25 +131,57 @@ export function PresentationOverlay({ slides, index, onIndex, onExit }: Props) {
             <p className="tabular text-[18px] font-light text-ink">{summary}</p>
             {slide.id === 'gaps' ? (
               <p className="tabular mt-3 text-[14px] text-ink-muted">{t.gapsTotal(slide.children ?? 0)}</p>
+            ) : slide.countries ? (
+              <div className="mt-4 flex max-w-[520px] flex-wrap gap-x-6 gap-y-3">
+                {slide.countries.map((c, i) => (
+                  <motion.span
+                    key={c.code}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, delay: 1.9 + i * 0.42 }}
+                    className="flex items-center gap-2.5"
+                  >
+                    <CountryMark country={c.code} size={24} />
+                    <span className="flex flex-col">
+                      <span className="text-[12.5px] leading-tight" style={{ color: COUNTRIES[c.code].css }}>
+                        {country(c.code)}
+                      </span>
+                      <span className="tabular text-[17px] font-light leading-tight text-ink">{c.count.toLocaleString('en-US')}</span>
+                    </span>
+                  </motion.span>
+                ))}
+              </div>
             ) : (
-            <>
-            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5">
-              {KIND_ORDER.map((k) => (
-                <span key={k} className="tabular flex items-center gap-2 text-[14px] text-ink-muted">
-                  <span className="size-2 rounded-full" style={{ background: KINDS[k].css }} />
-                  {t.kindCount(k, slide.kinds[k])}
-                </span>
-              ))}
-            </div>
-            <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1.5">
-              {(['government', 'private'] as Sector[]).map((s) => (
-                <span key={s} className="tabular flex items-center gap-2 text-[14px] text-ink-muted">
-                  <span className={`size-2 rounded-full ${s === 'government' ? 'bg-ink' : 'border border-ink-muted'}`} />
-                  {t.sectorCount(s, slide.sectors[s])}
-                </span>
-              ))}
-            </div>
-            </>
+              <>
+                <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5">
+                  {KIND_ORDER.map((k) => (
+                    <span key={k} className="tabular flex items-center gap-2 text-[14px] text-ink-muted">
+                      <span className="size-2 rounded-full" style={{ background: KINDS[k].css }} />
+                      {t.kindCount(k, slide.kinds[k])}
+                    </span>
+                  ))}
+                </div>
+                {slide.sectors && (
+                  <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1.5">
+                    {(['government', 'private'] as Sector[]).map((s) => (
+                      <span key={s} className="tabular flex items-center gap-2 text-[14px] text-ink-muted">
+                        <span className={`size-2 rounded-full ${s === 'government' ? 'bg-ink' : 'border border-ink-muted'}`} />
+                        {t.sectorCount(s, slide.sectors![s])}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {slide.cities && slide.cities.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1.5">
+                    {slide.cities.map((c) => (
+                      <span key={c.key} className="tabular flex items-center gap-2 text-[14px] text-ink-muted">
+                        <span className="size-2 rotate-45 border" style={{ borderColor: accent }} />
+                        {regionNames(c.key)[lang]} {c.count.toLocaleString('en-US')}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </motion.div>
         </AnimatePresence>
@@ -146,7 +208,11 @@ export function PresentationOverlay({ slides, index, onIndex, onExit }: Props) {
 
       <div className="fixed inset-x-0 top-0 z-20 flex justify-center gap-1.5 pt-5" aria-hidden>
         {slides.map((s, i) => (
-          <span key={s.id} className={`h-[3px] rounded-full transition-all duration-500 ${i === index ? 'w-8 bg-ink' : 'w-3 bg-line-strong'}`} />
+          <span
+            key={s.id}
+            className={`h-[3px] rounded-full transition-all duration-500 ${i === index ? 'w-8' : 'w-3'}`}
+            style={{ background: i === index ? (s.phase === 'next' ? 'var(--next)' : 'var(--ink)') : s.phase === 'next' ? 'color-mix(in srgb, var(--next) 38%, transparent)' : 'var(--line-strong)' }}
+          />
         ))}
       </div>
     </>

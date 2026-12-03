@@ -22,12 +22,14 @@ export interface Network {
 }
 
 const KM_PER_DEG_LAT = 110.57;
-const KM_PER_DEG_LNG = 111.32 * Math.cos((29.3 * Math.PI) / 180);
+// A degree of longitude shrinks towards the poles: Salalah's is a tenth longer than Kuwait's.
+const kmPerDegLng = (lat: number) => 111.32 * Math.cos((lat * Math.PI) / 180);
 // Threads longer than this would cross Kuwait Bay or open desert and clutter the weave.
 const MAX_EDGE_KM = 5;
+const MAX_LONE_KM = 45;
 
 export function distanceKm(a: [number, number], b: [number, number]) {
-  const dx = (a[0] - b[0]) * KM_PER_DEG_LNG;
+  const dx = (a[0] - b[0]) * kmPerDegLng((a[1] + b[1]) / 2);
   const dy = (a[1] - b[1]) * KM_PER_DEG_LAT;
   return Math.hypot(dx, dy);
 }
@@ -37,7 +39,10 @@ export function distanceKm(a: [number, number], b: [number, number]) {
  * then make sure no school is left without at least one connection.
  */
 export function buildNetwork(schools: School[]): Network {
-  const points = schools.map((s) => [s.lng * KM_PER_DEG_LNG, s.lat * KM_PER_DEG_LAT] as [number, number]);
+  // One scale for the whole set (its middle latitude), so the mesh isn't sheared.
+  const midLat = schools.reduce((sum, s) => sum + s.lat, 0) / Math.max(1, schools.length);
+  const kmLng = kmPerDegLng(midLat);
+  const points = schools.map((s) => [s.lng * kmLng, s.lat * KM_PER_DEG_LAT] as [number, number]);
   const neighbours: number[][] = schools.map(() => []);
   if (schools.length < 3) return { edges: [], neighbours, maxTime: 1 };
 
@@ -63,7 +68,8 @@ export function buildNetwork(schools: School[]): Network {
       if (!best || c.km < best.km) shortestFor.set(node, c);
     }
   }
-  const all = [...kept, ...new Set(shortestFor.values())];
+  // (A lone school far out in the desert stays unconnected rather than drawing a line across it.)
+  const all = [...kept, ...[...new Set(shortestFor.values())].filter((c) => c.km <= MAX_LONE_KM)];
 
   const fromOrigin = schools.map((s) => distanceKm([s.lng, s.lat], ORIGIN));
   let maxTime = 1;

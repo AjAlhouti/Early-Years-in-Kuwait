@@ -3,6 +3,7 @@ import { useWords } from '../lib/i18n';
 import { KINDS } from '../lib/meta';
 import type { School } from '../lib/types';
 import { SectorBadge } from './SectorBadge';
+import { SchoolPhoto } from './SchoolPhoto';
 
 interface Props {
   hover: { school: School; x: number; y: number } | null;
@@ -36,7 +37,7 @@ export function HoverCard({ hover }: Props) {
           exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.12 } }}
           transition={{ type: 'spring', stiffness: 520, damping: 40, mass: 0.6 }}
         >
-          {s.photo && <img src={s.photo} alt="" className="size-[60px] shrink-0 rounded-xl object-cover" referrerPolicy="no-referrer" />}
+          <SchoolPhoto school={s} className="size-[60px] shrink-0 rounded-xl object-cover" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-[11.5px] text-ink-muted">
               <span className="size-2 rounded-full" style={{ background: KINDS[s.kind].css }} />

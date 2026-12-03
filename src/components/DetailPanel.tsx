@@ -6,6 +6,7 @@ import { KINDS } from '../lib/meta';
 import type { School } from '../lib/types';
 import { SaduBand } from './SaduBand';
 import { SectorBadge } from './SectorBadge';
+import { SchoolPhoto } from './SchoolPhoto';
 
 interface Props {
   school: School | null;
@@ -17,7 +18,7 @@ interface Props {
 }
 
 export function DetailPanel({ school, connected, sheet, onClose, onSelect, onHide }: Props) {
-  const { lang, t, name, otherName, where } = useWords();
+  const { lang, t, name, otherName, where, country } = useWords();
   // The side panel slides in from the edge it sits on, which flips in Arabic.
   const offset = lang === 'ar' ? -40 : 40;
   const motionProps = sheet
@@ -77,7 +78,7 @@ export function DetailPanel({ school, connected, sheet, onClose, onSelect, onHid
               <dl className="mt-5 flex flex-col gap-3 text-[13.5px]">
                 {(where(school) || school.address) && (
                   <Fact icon={<MapPin size={15} strokeWidth={1.6} />} label={t.location}>
-                    {where(school)}
+                    {[where(school), school.country !== 'kw' && country(school.country)].filter(Boolean).join(lang === 'ar' ? '، ' : ', ')}
                     {school.address && (
                       <span dir="auto" className="mt-0.5 block text-start text-[12.5px] text-ink-faint">
                         {school.address}
@@ -168,11 +169,7 @@ function Header({ school, onClose, sheet, closeLabel }: { school: School; onClos
     <div className="relative">
       {sheet && <div className="absolute left-1/2 top-2 z-10 h-1 w-10 -translate-x-1/2 rounded-full bg-line-strong" />}
       <div className={`relative overflow-hidden ${sheet ? 'h-28' : 'h-40'}`}>
-        {school.photo ? (
-          <img src={school.photo} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
-        ) : (
-          <SaduBand color={KINDS[school.kind].css} className="size-full" />
-        )}
+        <SchoolPhoto school={school} className="size-full object-cover" fallback={<SaduBand color={KINDS[school.kind].css} className="size-full" />} />
         <div className="absolute inset-0 bg-linear-to-b from-transparent via-transparent to-(--surface-strong)" />
       </div>
       <button

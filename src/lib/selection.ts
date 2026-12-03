@@ -1,7 +1,7 @@
 import type { School } from './types';
 
-// Which schools are switched off. Kept in this browser, and can be carried to another device
-// through a link (?hide=… or, when most are off, ?only=…).
+// Which schools are switched off. Kept in this browser, and Kuwait's selection can be carried to
+// another device through a link (?hide=… or, when most are off, ?only=…).
 const STORAGE_KEY = 'early-years-kw:hidden';
 
 // The last 8 hex digits of a Google place id are unique within the dataset and keep links short.
@@ -29,9 +29,9 @@ export function loadHidden(all: School[]): Set<string> {
   }
 
   try {
-    const known = new Set(all.map((s) => s.id));
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]') as string[];
-    return new Set(saved.filter((id) => known.has(id)));
+    // Ids are kept as saved: schools of the other countries arrive after the page has started.
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]') as unknown;
+    return new Set(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : []);
   } catch {
     return new Set();
   }

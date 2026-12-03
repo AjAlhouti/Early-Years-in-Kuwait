@@ -17,6 +17,10 @@ interface Props {
   /** Coverage view on/off; the grid and pulse switches step aside while it's on. */
   coverage: boolean;
   onCoverage: (on: boolean) => void;
+  /** Coverage needs the children-under-five grid, which exists for Kuwait so far. */
+  coverageAvailable: boolean;
+  /** What the "home" button shows: "Show all of Kuwait", "Show the whole Gulf"… */
+  homeLabel: string;
 }
 
 const THEME_ICONS: { id: MapTheme; icon: ReactNode }[] = [
@@ -26,7 +30,7 @@ const THEME_ICONS: { id: MapTheme; icon: ReactNode }[] = [
 ];
 
 export function MapControls(props: Props) {
-  const { showWeave, onWeave, showPulses, onPulses, theme, onTheme, onZoom, onHome, onPresent, compact, coverage, onCoverage } = props;
+  const { showWeave, onWeave, showPulses, onPulses, theme, onTheme, onZoom, onHome, onPresent, compact, coverage, onCoverage, coverageAvailable, homeLabel } = props;
   const { t } = useWords();
 
   // Phones get one slim column of icons; pinch-zoom replaces the zoom buttons.
@@ -35,9 +39,11 @@ export function MapControls(props: Props) {
     const next = THEME_ICONS[(current + 1) % THEME_ICONS.length];
     return (
       <div className="glass flex flex-col gap-0.5 rounded-2xl p-1">
-        <IconButton label={t.coverage} active={coverage} onClick={() => onCoverage(!coverage)}>
-          <Hexagon size={16} strokeWidth={1.6} />
-        </IconButton>
+        {coverageAvailable && (
+          <IconButton label={t.coverage} active={coverage} onClick={() => onCoverage(!coverage)}>
+            <Hexagon size={16} strokeWidth={1.6} />
+          </IconButton>
+        )}
         <IconButton label={showWeave ? t.hideGrid : t.showGrid} active={showWeave && !coverage} onClick={() => onWeave(!showWeave)}>
           <Network size={16} strokeWidth={1.6} />
         </IconButton>
@@ -49,7 +55,7 @@ export function MapControls(props: Props) {
         <IconButton label={t.switchTo(t.themes[next.id])} onClick={() => onTheme(next.id)}>
           {THEME_ICONS[current].icon}
         </IconButton>
-        <IconButton label={t.home} onClick={onHome}>
+        <IconButton label={homeLabel} onClick={onHome}>
           <LocateFixed size={15} strokeWidth={1.6} />
         </IconButton>
       </div>
@@ -59,7 +65,9 @@ export function MapControls(props: Props) {
   return (
     <div className="flex flex-row items-end gap-2">
       <div className="glass flex flex-row items-center gap-1 rounded-2xl p-1.5">
-        <Switch label={t.coverage} on={coverage} onChange={onCoverage} icon={<Hexagon size={14} strokeWidth={1.7} />} />
+        <span title={coverageAvailable ? undefined : t.coverageKuwaitOnly}>
+          <Switch label={t.coverage} on={coverage} disabled={!coverageAvailable} onChange={onCoverage} icon={<Hexagon size={14} strokeWidth={1.7} />} />
+        </span>
         <Divider />
         <Switch label={t.grid} on={showWeave && !coverage} disabled={coverage} onChange={onWeave} />
         <Switch label={t.pulse} on={showWeave && showPulses && !coverage} disabled={!showWeave || coverage} onChange={onPulses} />
@@ -88,7 +96,7 @@ export function MapControls(props: Props) {
         <IconButton label={t.zoomOut} onClick={() => onZoom(-1)}>
           <Minus size={16} strokeWidth={1.6} />
         </IconButton>
-        <IconButton label={t.home} onClick={onHome}>
+        <IconButton label={homeLabel} onClick={onHome}>
           <LocateFixed size={15} strokeWidth={1.6} />
         </IconButton>
       </div>

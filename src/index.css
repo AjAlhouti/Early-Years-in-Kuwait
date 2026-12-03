@@ -30,6 +30,16 @@
   --kind-kindergarten: #4fd1c5;
   --kind-nursery: #ec5b43;
   --kind-preschool: #e9b949;
+  /* Countries: warm pearl for Kuwait today, a cool blue-to-violet family for the next phase. */
+  --c-kw: #f3ede2;
+  --c-sa: #6c9dff;
+  --c-ae: #8692ff;
+  --c-qa: #a58bff;
+  --c-bh: #c48cf5;
+  --c-om: #5bbcf2;
+  --next: #8692ff;
+  --space: #0c0b0a;
+  --star: rgb(243 237 226 / 0.34);
   --shadow: 0 18px 40px -18px rgb(0 0 0 / 0.7);
 }
 
@@ -46,6 +56,15 @@
   --kind-kindergarten: #1f9e93;
   --kind-nursery: #d2452f;
   --kind-preschool: #b9881a;
+  --c-kw: #2b251f;
+  --c-sa: #2a5cd6;
+  --c-ae: #464ed4;
+  --c-qa: #6642d1;
+  --c-bh: #843ec4;
+  --c-om: #167ebc;
+  --next: #464ed4;
+  --space: #d6ccba;
+  --star: transparent;
   --shadow: 0 18px 40px -20px rgb(59 51 42 / 0.45);
 }
 
@@ -58,7 +77,20 @@ body,
 }
 
 body {
-  background: var(--page);
+  /* Seen behind the globe when the map is far out: a dark sky with a few faint stars. */
+  background:
+    radial-gradient(1px 1px at 12% 18%, var(--star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 27% 62%, var(--star) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 41% 9%, var(--star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 58% 31%, var(--star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 66% 78%, var(--star) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 79% 14%, var(--star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 88% 52%, var(--star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 94% 86%, var(--star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 6% 81%, var(--star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 47% 93%, var(--star) 50%, transparent 51%),
+    radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--page) 55%, var(--space)) 0%, var(--space) 72%);
+  background-size: 620px 480px, 540px 610px, 710px 520px, 480px 560px, 650px 590px, 590px 470px, 520px 640px, 700px 560px, 560px 500px, 630px 450px, 100% 100%;
   color: var(--ink);
   font-family: var(--font-sans);
   font-weight: 300;
@@ -89,6 +121,42 @@ body {
 
 button {
   cursor: pointer;
+}
+
+/* Country names on the Gulf overview. */
+.country-label {
+  text-shadow: 0 0 3px var(--page), 0 1px 8px var(--page), 0 0 18px var(--page);
+  transition: transform 0.25s ease-out;
+}
+.country-label:hover {
+  transform: scale(1.06);
+}
+
+/* The pulse beside whatever is live today. */
+.live-dot {
+  position: relative;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+}
+.live-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  border: 1px solid currentColor;
+  animation: live-ring 2.2s ease-out infinite;
+}
+@keyframes live-ring {
+  from {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(2.1);
+    opacity: 0;
+  }
 }
 
 /* MapLibre attribution, restyled to sit quietly in the corner. */

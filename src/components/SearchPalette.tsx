@@ -3,9 +3,11 @@ import Fuse from 'fuse.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { AREA_AR, useWords } from '../lib/i18n';
-import { GOVERNORATES, KINDS } from '../lib/meta';
-import type { School } from '../lib/types';
+import { COUNTRIES, COUNTRY_ORDER } from '../lib/countries';
+import { AREA_AR, regionNames, useWords } from '../lib/i18n';
+import { KINDS } from '../lib/meta';
+import type { CountryCode, School } from '../lib/types';
+import { CountryMark } from './CountryMark';
 
 interface Props {
   open: boolean;
@@ -13,7 +15,10 @@ interface Props {
   hidden: Set<string>;
   onOpenChange: (open: boolean) => void;
   onSchool: (school: School) => void;
-  onGovernorate: (key: string) => void;
+  /** Governorates of Kuwait and the listed cities of the other countries. */
+  regions: { key: string; country: CountryCode }[];
+  onGovernorate: (key: string, country: CountryCode) => void;
+  onCountry: (country: CountryCode) => void;
 }
 
 export function SearchButton({ count, onClick, compact }: { count: number; onClick: () => void; compact: boolean }) {
@@ -24,12 +29,12 @@ export function SearchButton({ count, onClick, compact }: { count: number; onCli
       type="button"
       onClick={onClick}
       aria-label={t.searchLabel}
-      className={`glass flex h-11 items-center gap-2.5 rounded-2xl text-ink-muted transition-colors hover:text-ink ${compact ? 'w-11 justify-center' : 'w-[300px] px-4'}`}
+      className={`glass flex h-11 items-center gap-2.5 rounded-2xl text-ink-muted transition-colors hover:text-ink ${compact ? 'w-11 justify-center' : 'min-w-[300px] px-4'}`}
     >
       <Search size={16} strokeWidth={1.7} />
       {!compact && (
         <>
-          <span className="flex-1 text-start text-[13.5px]">{t.searchButton(count)}</span>
+          <span className="flex-1 whitespace-nowrap text-start text-[13.5px]">{t.searchButton(count)}</span>
           <kbd dir="ltr" className="rounded-md border border-line-strong px-1.5 py-0.5 font-sans text-[11px] text-ink-faint">
             {mac ? '⌘K' : 'Ctrl K'}
           </kbd>
@@ -39,8 +44,8 @@ export function SearchButton({ count, onClick, compact }: { count: number; onCli
   );
 }
 
-export function SearchPalette({ open, schools, hidden, onOpenChange, onSchool, onGovernorate }: Props) {
-  const { lang, t, name, otherName, area, governorate } = useWords();
+export function SearchPalette({ open, schools, hidden, onOpenChange, onSchool, regions, onGovernorate, onCountry }: Props) {
+  const { lang, t, name, otherName, area, governorate, country } = useWords();
   const [query, setQuery] = useState('');
   // Each search starts fresh.
   useEffect(() => {
@@ -57,7 +62,7 @@ export function SearchPalette({ open, schools, hidden, onOpenChange, onSchool, o
           nameAr: s.nameAr ?? '',
           area: s.area ?? '',
           areaAr: (s.area && AREA_AR[s.area]) ?? '',
-          governorate: s.governorate ? `${GOVERNORATES[s.governorate]?.en} ${GOVERNORATES[s.governorate]?.ar}` : '',
+          governorate: s.governorate ? `${regionNames(s.governorate).en} ${regionNames(s.governorate).ar}` : '',
         })),
         {
           keys: [
@@ -76,9 +81,9 @@ export function SearchPalette({ open, schools, hidden, onOpenChange, onSchool, o
 
   const q = query.trim();
   const results = q ? fuse.search(q, { limit: 40 }).map((r) => r.item.school) : [];
-  const governorateHits = q
-    ? Object.entries(GOVERNORATES).filter(([key, g]) => [key, g.en, g.ar].some((n) => n.toLowerCase().includes(q.toLowerCase())))
-    : [];
+  const matches = (...names: string[]) => names.some((n) => n.toLowerCase().includes(q.toLowerCase()));
+  const countryHits = q.length >= 2 ? COUNTRY_ORDER.filter((cc) => matches(COUNTRIES[cc].en, COUNTRIES[cc].ar, cc === 'ae' ? 'UAE Emirates' : cc === 'sa' ? 'KSA' : '')) : [];
+  const governorateHits = q.length >= 2 ? regions.filter((r) => matches(r.key, regionNames(r.key).en, regionNames(r.key).ar)).slice(0, 6) : [];
 
   return (
     <AnimatePresence>
@@ -118,17 +123,31 @@ export function SearchPalette({ open, schools, hidden, onOpenChange, onSchool, o
               <Command.List className="scroll-thin max-h-[52vh] overflow-y-auto p-2">
                 {q && <Command.Empty className="px-3 py-8 text-center text-[13.5px] text-ink-muted">{t.noMatch(q)}</Command.Empty>}
                 {!q && <p className="px-3 py-6 text-center text-[13px] text-ink-faint">{t.startTyping}</p>}
-                {governorateHits.map(([key, g]) => (
+                {countryHits.map((cc) => (
                   <Command.Item
-                    key={key}
-                    value={`gov-${key}`}
-                    onSelect={() => onGovernorate(key)}
+                    key={cc}
+                    value={`country-${cc}`}
+                    onSelect={() => onCountry(cc)}
                     className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 data-[selected=true]:bg-line"
                   >
-                    <span className="size-2.5 rotate-45 border border-ink-muted" />
-                    <span className="flex-1 text-start text-[14px] text-ink">{t.governorateResult(governorate(key) ?? key)}</span>
+                    <CountryMark country={cc} size={18} />
+                    <span className="flex-1 text-start text-[14px] text-ink">{country(cc)}</span>
+                    <span className="text-[11px] uppercase tracking-[0.1em]" style={{ color: COUNTRIES[cc].phase === 'now' ? 'var(--ink-muted)' : 'var(--next)' }}>
+                      {COUNTRIES[cc].phase === 'now' ? t.liveToday : t.nextPhase}
+                    </span>
+                  </Command.Item>
+                ))}
+                {governorateHits.map(({ key, country: cc }) => (
+                  <Command.Item
+                    key={`${cc}-${key}`}
+                    value={`gov-${cc}-${key}`}
+                    onSelect={() => onGovernorate(key, cc)}
+                    className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 data-[selected=true]:bg-line"
+                  >
+                    <span className="size-2.5 rotate-45 border" style={{ borderColor: cc === 'kw' ? 'var(--ink-muted)' : COUNTRIES[cc].css }} />
+                    <span className="flex-1 text-start text-[14px] text-ink">{cc === 'kw' ? t.governorateResult(governorate(key) ?? key) : governorate(key)}</span>
                     <span dir="auto" className="text-[13px] text-ink-faint">
-                      {lang === 'ar' ? g.en : g.ar}
+                      {cc === 'kw' ? regionNames(key)[lang === 'ar' ? 'en' : 'ar'] : country(cc)}
                     </span>
                   </Command.Item>
                 ))}
@@ -157,7 +176,11 @@ export function SearchPalette({ open, schools, hidden, onOpenChange, onSchool, o
                           {t.hidden}
                         </span>
                       ) : (
-                        <span className="shrink-0 text-[12px] text-ink-muted">{area(s.area) ?? governorate(s.governorate)}</span>
+                        <span className="max-w-[45%] shrink-0 truncate text-[12px] text-ink-muted">
+                          {[s.country === 'kw' ? area(s.area) ?? governorate(s.governorate) : governorate(s.governorate) ?? area(s.area), s.country !== 'kw' && country(s.country)]
+                            .filter(Boolean)
+                            .join(lang === 'ar' ? '، ' : ', ')}
+                        </span>
                       )}
                     </Command.Item>
                   );

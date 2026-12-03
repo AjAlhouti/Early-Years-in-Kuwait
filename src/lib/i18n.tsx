@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { COUNTRIES, SUMMARY } from './countries';
 import { GOVERNORATES } from './meta';
-import type { Kind, School, Sector } from './types';
+import type { CountryCode, Kind, School, Sector } from './types';
 
 export type Lang = 'en' | 'ar';
 
@@ -8,8 +9,46 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 // Population figures are estimates: round them so they don't look more precise than they are.
 const approx = (n: number) => fmt(n >= 1000 ? Math.round(n / 100) * 100 : Math.round(n / 10) * 10);
 
+const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
+const countriesEn = (n: number) => `${NUMBER_WORDS[n] ?? n} ${n === 1 ? 'country' : 'countries'}`;
+// Arabic counts its nouns differently for one, two, and three to ten.
+const countriesAr = (n: number) => (n === 1 ? 'دولة واحدة' : n === 2 ? 'دولتين' : `${n} دول`);
+
 const en = {
   title: 'Early years in Kuwait',
+  titleIn: (where: string) => `Early years in ${where}`,
+  theGulf: 'the Gulf',
+  gulf: 'The Gulf',
+  now: 'Now',
+  today: 'Today',
+  liveToday: 'Live today',
+  nextPhase: 'Next phase',
+  scopeLabel: 'Kuwait today, or the Gulf next',
+  /** The words after the number when the whole Gulf is in view. */
+  countRestGulf: (countries: number) => `nurseries, kindergartens and preschools in ${countriesEn(countries)}`,
+  allOf: (where: string) => `All of ${where}`,
+  regions: { governorates: 'Governorates', cities: 'Cities', emirates: 'Emirates' },
+  allRegions: { governorates: 'All governorates', cities: 'All cities', emirates: 'All emirates' },
+  otherPlaces: 'Elsewhere',
+  backToGulf: 'All countries',
+  countries: 'Countries',
+  countriesHint: 'Switch a country off to leave it out of the map and the totals.',
+  countriesOn: (n: number, all: number) => (n === all ? `All ${NUMBER_WORDS[all]} countries` : `${n} of ${all} countries`),
+  openCountry: (name: string) => `Open ${name}`,
+  toggleCountry: (on: boolean, name: string) => `${on ? 'Switch off' : 'Switch on'} ${name}`,
+  previewTag: 'Next phase · first survey',
+  previewNote: 'First survey from Google Maps, December 2026. Listings are still being checked.',
+  sourcesGulf: 'Kuwait is live today. The other five countries are the next phase: a first survey from Google Maps, December 2026.',
+  loadingSchools: 'Bringing in the schools…',
+  homeOf: (where: string) => `Show all of ${where}`,
+  homeGulf: 'Show the whole Gulf',
+  listCapped: (n: number) => `Showing the first ${fmt(n)}. Type a name or pick a place to narrow the list.`,
+  coverageKuwaitOnly: 'Coverage is ready for Kuwait. The other countries follow in the next phase.',
+  nextTitle: 'Next: the Gulf',
+  nextSummary: (schools: number, countries: number) => `${fmt(schools)} more schools in ${countriesEn(countries)}, already surveyed`,
+  countrySummary: (n: number) => `${fmt(n)} nurseries, kindergartens and preschools`,
+  gulfTitle: 'One map for the Gulf',
+  gulfSummary: (n: number, countries: number) => `${fmt(n)} nurseries, kindergartens and preschools in ${countriesEn(countries)}`,
   /** The words after the (animated) number in the title's count line. */
   countRest: (n: number, place: string | null, sector: Sector | 'all' = 'all') => {
     const what =
@@ -131,6 +170,38 @@ type Dict = typeof en;
 
 const ar: Dict = {
   title: 'الطفولة المبكرة في الكويت',
+  titleIn: (where) => `الطفولة المبكرة في ${where}`,
+  theGulf: 'الخليج',
+  gulf: 'الخليج',
+  now: 'الآن',
+  today: 'اليوم',
+  liveToday: 'متاحة اليوم',
+  nextPhase: 'المرحلة التالية',
+  scopeLabel: 'الكويت اليوم، أو الخليج لاحقاً',
+  countRestGulf: (countries) => `من الحضانات ورياض الأطفال في ${countriesAr(countries)}`,
+  allOf: (where) => `كل ${where}`,
+  regions: { governorates: 'المحافظات', cities: 'المدن', emirates: 'الإمارات' },
+  allRegions: { governorates: 'كل المحافظات', cities: 'كل المدن', emirates: 'كل الإمارات' },
+  otherPlaces: 'مناطق أخرى',
+  backToGulf: 'كل الدول',
+  countries: 'الدول',
+  countriesHint: 'أوقف دولة لاستبعادها من الخريطة ومن المجموع.',
+  countriesOn: (n, all) => (n === all ? 'الدول الست كلها' : `${n} من ${all} دول`),
+  openCountry: (name) => `فتح ${name}`,
+  toggleCountry: (on, name) => `${on ? 'إيقاف' : 'تشغيل'} ${name}`,
+  previewTag: 'المرحلة التالية · مسح أولي',
+  previewNote: 'مسح أولي من خرائط Google، ديسمبر 2026. ما زالت البيانات قيد التدقيق.',
+  sourcesGulf: 'الكويت متاحة اليوم. الدول الخمس الأخرى هي المرحلة التالية: مسح أولي من خرائط Google، ديسمبر 2026.',
+  loadingSchools: 'جارٍ تحميل المدارس…',
+  homeOf: (where) => `عرض ${where} كاملة`,
+  homeGulf: 'عرض الخليج كاملاً',
+  listCapped: (n) => `تُعرض أول ${fmt(n)}. اكتب اسماً أو اختر منطقة لتضييق القائمة.`,
+  coverageKuwaitOnly: 'التغطية جاهزة للكويت. بقية الدول في المرحلة التالية.',
+  nextTitle: 'التالي: الخليج',
+  nextSummary: (schools, countries) => `${fmt(schools)} مدرسة أخرى في ${countriesAr(countries)}، تم مسحها`,
+  countrySummary: (n) => `${fmt(n)} من الحضانات ورياض الأطفال`,
+  gulfTitle: 'خريطة واحدة للخليج',
+  gulfSummary: (n, countries) => `${fmt(n)} من الحضانات ورياض الأطفال في ${countriesAr(countries)}`,
   countRest: (_n, place, sector = 'all') => {
     const what = sector === 'government' ? 'من رياض الأطفال الحكومية' : sector === 'private' ? 'من الحضانات ورياض الأطفال الخاصة' : 'من الحضانات ورياض الأطفال';
     return `${what}${place ? ` في ${place}` : ''}`;
@@ -292,10 +363,20 @@ export interface Words {
   name: (s: School) => string;
   /** The school's name in the other language, when it has a different one. */
   otherName: (s: School) => string | null;
+  /** A governorate of Kuwait, or a city elsewhere, in the interface language. */
   governorate: (key: string | null) => string | null;
   area: (area: string | null) => string | null;
   where: (s: School) => string;
+  country: (code: CountryCode) => string;
+  /** The country as it reads after "in": "the Emirates". */
+  countryIn: (code: CountryCode) => string;
 }
+
+// Arabic names of the cities listed for the next-phase countries.
+const CITY_AR: Record<string, string> = Object.fromEntries(
+  Object.values(SUMMARY).flatMap((c) => c.regions.filter((r) => r.ar).map((r) => [r.key, r.ar as string])),
+);
+export const regionNames = (key: string) => ({ en: GOVERNORATES[key]?.en ?? key, ar: GOVERNORATES[key]?.ar ?? CITY_AR[key] ?? key });
 
 const LangContext = createContext<Words | null>(null);
 const STORAGE_KEY = 'early-years-kw:lang';
@@ -328,7 +409,7 @@ export function LangProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Words>(() => {
     const t = DICTS[lang];
-    const governorate = (key: string | null) => (key ? (lang === 'ar' ? GOVERNORATES[key]?.ar : GOVERNORATES[key]?.en) ?? key : null);
+    const governorate = (key: string | null) => (key ? regionNames(key)[lang] : null);
     const area = (a: string | null) => (a ? (lang === 'ar' ? AREA_AR[a] ?? a : AREA_EN[a] ?? a) : null);
     return {
       lang,
@@ -341,6 +422,8 @@ export function LangProvider({ children }: { children: ReactNode }) {
       },
       governorate,
       area,
+      country: (code) => COUNTRIES[code][lang],
+      countryIn: (code) => (lang === 'ar' ? COUNTRIES[code].inAr : COUNTRIES[code].inEn),
       where: (s) =>
         [area(s.area), governorate(s.governorate)].filter((v, i, list): v is string => Boolean(v) && list.indexOf(v) === i).join(lang === 'ar' ? '، ' : ', '),
     };

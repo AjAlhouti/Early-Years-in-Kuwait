@@ -1,6 +1,7 @@
 # Early Years in Kuwait
 
-An interactive map of Kuwait's nurseries, kindergartens and preschools, built for a presentation.
+An interactive map of Kuwait's nurseries, kindergartens and preschools, built for a presentation,
+with the other five Gulf countries (Saudi Arabia, the UAE, Qatar, Bahrain, Oman) as the next phase.
 It is a static site: no API keys, no server, no running costs.
 
 - Map: [MapLibre](https://maplibre.org) with free [OpenFreeMap](https://openfreemap.org) tiles; satellite imagery from Esri.
@@ -13,7 +14,8 @@ It is a static site: no API keys, no server, no running costs.
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173  (?nointro skips the opening flight, ?lang=ar opens in Arabic)
+npm run dev        # http://localhost:5173  (?nointro skips the opening flight, ?lang=ar opens in Arabic,
+                   #                         ?place=gulf or ?place=sa|ae|qa|bh|om opens there)
 npm run build      # static site in dist/
 ```
 
@@ -62,6 +64,44 @@ or "روضة"/"روضه" spellings). The build merges places with the same name 
 Some real schools have a Google photo of something else (a sofa, a car, a garden, a selfie). Those are
 listed in `scripts/scrape/bad-photos.json`; the build drops the photo and the site shows a woven pattern.
 
+## The Gulf (next phase)
+
+The switch at the top moves between **Kuwait · Now** and **The Gulf · Next**. Kuwait is drawn in warm
+pearl with a solid outline; the five next-phase countries share a cool blue-to-violet family and dashed
+outlines, the same code in the panel, on the map and in the presentation.
+
+- **Overview**: the map pulls back to a globe. Each country is tinted and outlined, and a column of light
+  stands on every 20 km hexagon with three or more schools (height follows the square root of the count,
+  so small towns still show beside Riyadh). Zooming in swaps the columns for the schools themselves.
+- **Countries panel**: every country has its own on/off switch. A country switched off leaves the map,
+  the totals and the presentation; the choice is saved in the browser. Clicking a country's name (or the
+  country on the map) opens it.
+- **Inside a country**: the same map as Kuwait (types, search, details, Choose schools, the grid), with its
+  largest cities in place of governorates (the seven emirates in the UAE). Government/private and the
+  Coverage view exist for Kuwait only so far.
+- **Presentation**: Kuwait's slides are marked "Today"; then "Next: the Gulf" (the countries rise one after
+  another), a slide per country that is switched on, and "One map for the Gulf".
+
+Data: Kuwait's schools ship inside the site (`src/data/schools.json`). The other countries are fetched
+when first needed from `public/data/<cc>.json`; `src/data/gulf.json` holds the small summary the overview
+draws from (counts, cities, the hexagon grid, country silhouettes) and `src/data/gulf-outlines.json` the
+outlines. Their photos still point at Google's image links (about 6,800 of them); a link that stops
+working falls back to the woven pattern.
+
+```bash
+node scripts/scrape/gulf.mjs                    # 1. scrape all five countries (resumable; hours to days)
+node scripts/scrape/build-gulf.mjs --report     # 2. clean into public/data and src/data
+```
+
+`gulf.mjs` searches only where people live (WorldPop 1 km rasters in `data/population`, see
+`scripts/scrape/regions.mjs`) and fetches likely schools first. `build-gulf.mjs` shares its rules with the
+Kuwait build (`scripts/scrape/clean.mjs`) and adds Gulf ones: Saudi day-care centres are licensed as
+"ضيافة أطفال", public kindergartens are numbered ("الروضة الرابعة عشر"), and "روضة" is also a very common
+name for farms, rest houses, districts and mosques, which are dropped by category or by name. Cities come
+from Google's plus codes and addresses; a school that names no city joins the nearest one within 25 km.
+Arabic city names are in `scripts/scrape/gulf-cities.mjs`. The first survey has not been checked by hand
+the way Kuwait's was.
+
 ## Government or private
 
 `scripts/moe/kindergartens.mjs` reads the kindergarten stage (pages 6–29) of the Ministry of Education's
@@ -104,5 +144,6 @@ including the presentation. The choice is saved in the browser; "Copy link" carr
 ## Notes
 
 - `maplibre-gl` is pinned to v5: deck.gl 9.4's interleaved mode does not work with MapLibre 6 yet.
+- The map uses MapLibre's globe projection (set in `src/map/style.ts`); it flattens by itself when zoomed in.
 - The Gulf is labelled "Arabian Gulf" on purpose (`src/map/style.ts`).
-- Governorate boundaries: [geoBoundaries](https://www.geoboundaries.org) (ODbL).
+- Governorate and country boundaries: [geoBoundaries](https://www.geoboundaries.org) (ODbL).

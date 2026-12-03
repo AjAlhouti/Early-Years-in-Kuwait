@@ -1,12 +1,22 @@
 import { motion } from 'motion/react';
-import { ChevronRight, ListChecks } from 'lucide-react';
-import { useWords } from '../lib/i18n';
-import { GOVERNORATES, KINDS, KIND_ORDER } from '../lib/meta';
-import type { Kind, Sector } from '../lib/types';
+import { ChevronLeft, ChevronRight, ListChecks } from 'lucide-react';
+import { regionNames, useWords } from '../lib/i18n';
+import { KINDS, KIND_ORDER } from '../lib/meta';
+import type { CountryCode, Kind, Sector } from '../lib/types';
+import { CountryMark } from './CountryMark';
 
 export type SectorFilter = 'all' | Sector;
 
 interface Props {
+  /** The country in view. Government/private is known for Kuwait only. */
+  country: CountryCode;
+  /** Its governorates (Kuwait) or largest cities, by key. */
+  regions: string[];
+  regionKind: 'governorates' | 'cities' | 'emirates';
+  /** Next-phase countries lead back to the overview of all six. */
+  onBack?: () => void;
+  /** True while the country's schools are still on their way. */
+  loading?: boolean;
   sector: SectorFilter;
   sectorCounts: Record<SectorFilter, number>;
   onSector: (sector: SectorFilter) => void;
@@ -24,12 +34,29 @@ interface Props {
 const SECTOR_ORDER: SectorFilter[] = ['all', 'government', 'private'];
 
 export function IndexPanel(props: Props) {
-  const { sector, sectorCounts, onSector, kindCounts, kinds, onToggleKind, governorateCounts, total, governorate, onGovernorate, hiddenCount, onManage } = props;
-  const { lang, t } = useWords();
-  const max = Math.max(1, ...Object.values(governorateCounts));
+  const { country, regions, regionKind, onBack, loading, sector, sectorCounts, onSector, kindCounts, kinds, onToggleKind, governorateCounts, total, governorate, onGovernorate, hiddenCount, onManage } = props;
+  const { lang, t, countryIn } = useWords();
+  const max = Math.max(1, ...regions.map((key) => governorateCounts[key] ?? 0));
 
   return (
     <div className="flex flex-col gap-3">
+      {onBack && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex h-9 flex-1 items-center gap-2 rounded-xl px-2 text-[13px] text-ink-muted transition-colors hover:bg-line hover:text-ink"
+          >
+            <ChevronLeft size={15} strokeWidth={1.7} className="rtl:rotate-180" />
+            {t.backToGulf}
+          </button>
+          <span className="flex items-center gap-1.5 pe-1 text-[10.5px] font-normal uppercase tracking-[0.1em]" style={{ color: 'var(--next)' }}>
+            <CountryMark country={country} size={18} />
+            {t.nextPhase}
+          </span>
+        </div>
+      )}
+      {country === 'kw' && (
       <div className="grid grid-cols-3 gap-0.5 rounded-xl bg-line p-0.5" role="radiogroup" aria-label={t.groups.sector}>
         {SECTOR_ORDER.map((s) => (
           <button
@@ -45,6 +72,7 @@ export function IndexPanel(props: Props) {
           </button>
         ))}
       </div>
+      )}
 
       <div className="flex flex-col gap-0.5" role="group" aria-label={t.groups.kinds}>
         {KIND_ORDER.map((kind) => {
@@ -72,19 +100,24 @@ export function IndexPanel(props: Props) {
 
       <div className="h-px bg-line" />
 
-      <div className="flex flex-col" role="group" aria-label={t.groups.governorates}>
-        <GovernorateRow label={t.allOfKuwait} count={total} share={1} active={governorate === null} onClick={() => onGovernorate(null)} />
-        {Object.entries(GOVERNORATES).map(([key, g]) => (
-          <GovernorateRow
-            key={key}
-            label={lang === 'ar' ? g.ar : g.en}
-            secondary={lang === 'ar' ? { text: g.en, lang: 'en' } : { text: g.ar, lang: 'ar' }}
-            count={governorateCounts[key] ?? 0}
-            share={(governorateCounts[key] ?? 0) / max}
-            active={governorate === key}
-            onClick={() => onGovernorate(governorate === key ? null : key)}
-          />
-        ))}
+      <div className="flex flex-col" role="group" aria-label={t.regions[regionKind]}>
+        <GovernorateRow label={t.allOf(countryIn(country))} count={total} share={1} active={governorate === null} onClick={() => onGovernorate(null)} />
+        {regions.map((key) => {
+          const names = regionNames(key);
+          const other = lang === 'ar' ? 'en' : 'ar';
+          return (
+            <GovernorateRow
+              key={key}
+              label={names[lang]}
+              secondary={names[other] !== names[lang] ? { text: names[other], lang: other } : undefined}
+              count={governorateCounts[key] ?? 0}
+              share={(governorateCounts[key] ?? 0) / max}
+              active={governorate === key}
+              onClick={() => onGovernorate(governorate === key ? null : key)}
+            />
+          );
+        })}
+        {loading && <p className="px-2 pt-1.5 text-[11.5px] text-ink-faint">{t.loadingSchools}</p>}
       </div>
 
       <div className="h-px bg-line" />

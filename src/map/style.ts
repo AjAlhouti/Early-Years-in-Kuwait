@@ -24,6 +24,8 @@ interface Palette {
   outsideKuwait: string;
   outsideOpacity: number;
   coast: string;
+  /** Behind the globe when the map is zoomed far out. */
+  space: string;
 }
 
 const PALETTES: Record<MapTheme, Palette> = {
@@ -44,6 +46,7 @@ const PALETTES: Record<MapTheme, Palette> = {
     outsideKuwait: '#0d0c0a',
     outsideOpacity: 0.55,
     coast: '#f3ede2',
+    space: '#0c0b0a',
   },
   // Midday sand and shallow Gulf turquoise, for bright rooms and projectors.
   day: {
@@ -62,6 +65,7 @@ const PALETTES: Record<MapTheme, Palette> = {
     outsideKuwait: '#d9cfbf',
     outsideOpacity: 0.55,
     coast: '#3b332a',
+    space: '#d6ccba',
   },
   satellite: {
     land: '#1f1c18',
@@ -79,6 +83,7 @@ const PALETTES: Record<MapTheme, Palette> = {
     outsideKuwait: '#0d0c0a',
     outsideOpacity: 0.45,
     coast: '#f3ede2',
+    space: '#0c0b0a',
   },
 };
 
@@ -92,25 +97,26 @@ const waterName = (lang: Lang): ExpressionSpecification =>
     ? ['case', ['in', 'الفارسي', NAMES.ar], 'الخليج العربي', NAMES.ar]
     : ['case', ['in', 'Persian Gulf', NAMES.en], 'Arabian Gulf', NAMES.en];
 
-// A rectangle around the region with Kuwait cut out, used to dim everything beyond the border.
-function outsideMask(): GeoJSON.FeatureCollection {
-  const outline = JSON.parse(kuwaitOutline) as GeoJSON.FeatureCollection;
-  const geometry = outline.features[0].geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon;
-  const holes = geometry.type === 'Polygon' ? [geometry.coordinates[0]] : geometry.coordinates.map((p) => p[0]);
+/** Colours of the layers the map component adds on top of this style (mask, borders). */
+export const themePaint = (theme: MapTheme) => {
+  const p = PALETTES[theme];
+  return { outside: p.outsideKuwait, outsideOpacity: p.outsideOpacity, coast: p.coast, space: p.space, halo: p.halo };
+};
+
+type Ring = GeoJSON.Position[];
+const outerRings = (geometry: GeoJSON.Polygon | GeoJSON.MultiPolygon): Ring[] =>
+  geometry.type === 'Polygon' ? [geometry.coordinates[0]] : geometry.coordinates.map((p) => p[0]);
+
+export const KUWAIT_OUTLINE = (JSON.parse(kuwaitOutline) as GeoJSON.FeatureCollection).features[0].geometry as GeoJSON.MultiPolygon;
+
+/** The whole world with the given countries cut out, used to dim everything beyond them. */
+export function outsideMask(inside: (GeoJSON.Polygon | GeoJSON.MultiPolygon)[]): GeoJSON.Feature {
   return {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        properties: {},
-        geometry: { type: 'Polygon', coordinates: [[[30, 15], [65, 15], [65, 40], [30, 40], [30, 15]], ...holes] },
-      },
-    ],
+    type: 'Feature',
+    properties: {},
+    geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], ...inside.flatMap(outerRings)] },
   };
 }
-
-const mask = outsideMask();
-const outline = JSON.parse(kuwaitOutline) as GeoJSON.FeatureCollection;
 
 export function buildStyle(theme: MapTheme, lang: Lang = 'en'): StyleSpecification {
   const NAME = NAMES[lang];
@@ -206,37 +212,40 @@ export function buildStyle(theme: MapTheme, lang: Lang = 'en'): StyleSpecificati
       type: 'symbol',
       source: 'omt',
       'source-layer': 'place',
-      filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
+      // From far out only the largest cities are named; towns join in as the map gets closer.
+      minzoom: 3.6,
+      filter: ['all', ['in', ['get', 'class'], ['literal', ['city', 'town']]], ['<=', ['coalesce', ['get', 'rank'], 9], ['step', ['zoom'], 2, 5, 4, 6.5, 20]]],
       layout: {
         'text-field': NAME,
         'text-font': ['Noto Sans Regular'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 7, 12, 12, 15],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10.5, 7, 12, 12, 15],
         'text-letter-spacing': 0.04,
       },
-      paint: { 'text-color': p.label, 'text-halo-color': p.halo, 'text-halo-width': 1.4 },
+      paint: {
+        'text-color': p.label,
+        'text-halo-color': p.halo,
+        'text-halo-width': 1.4,
+        'text-opacity': ['interpolate', ['linear'], ['zoom'], 3.6, 0, 4.4, 0.75, 7, 1],
+      },
     },
   ];
 
   return {
     version: 8,
     glyphs: GLYPHS,
+    // A globe from far out; MapLibre flattens it into the usual map as the camera comes down.
+    projection: { type: 'globe' },
+    sky: { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.9, 3, 0.5, 4.2, 0.22, 6, 0] },
+    light: { anchor: 'map', position: [1.5, 90, 80] },
     sources: {
       omt: { type: 'vector', url: TILES, attribution: '© OpenStreetMap contributors · OpenFreeMap' },
       ...(satellite && {
         satellite: { type: 'raster', tiles: [SATELLITE], tileSize: 256, maxzoom: 18, attribution: 'Imagery © Esri' },
       }),
-      mask: { type: 'geojson', data: mask },
-      outline: { type: 'geojson', data: outline },
     },
     layers: [
       ...base,
-      { id: 'outside-kuwait', type: 'fill', source: 'mask', paint: { 'fill-color': p.outsideKuwait, 'fill-opacity': p.outsideOpacity } },
-      {
-        id: 'border-glow',
-        type: 'line',
-        source: 'outline',
-        paint: { 'line-color': p.coast, 'line-opacity': 0.06, 'line-width': 9, 'line-blur': 8 },
-      },
+      // The mask, the country tints and their outlines are added by the map component just below this layer.
       {
         id: 'border',
         type: 'line',

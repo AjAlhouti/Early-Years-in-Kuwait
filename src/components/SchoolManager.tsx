@@ -2,8 +2,8 @@ import Fuse from 'fuse.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link2, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { AREA_AR, useWords } from '../lib/i18n';
-import { GOVERNORATES, KINDS } from '../lib/meta';
+import { AREA_AR, regionNames, useWords } from '../lib/i18n';
+import { KINDS } from '../lib/meta';
 import type { School } from '../lib/types';
 
 type View = 'all' | 'shown' | 'hidden';
@@ -12,6 +12,9 @@ interface Props {
   open: boolean;
   sheet: boolean; // full-height sheet on phones
   schools: School[];
+  /** The governorates (Kuwait) or cities of the country whose schools are listed. */
+  regions: string[];
+  regionKind: 'governorates' | 'cities' | 'emirates';
   hidden: Set<string>;
   onSetHidden: (ids: string[], hide: boolean) => void;
   onLocate: (school: School) => void;
@@ -20,11 +23,19 @@ interface Props {
 }
 
 /** Switch individual schools on or off the map, one at a time or a whole filtered list at once. */
-export function SchoolManager({ open, sheet, schools, hidden, onSetHidden, onLocate, onCopyLink, onClose }: Props) {
+// Long lists are shown in part; filtering brings the rest within reach.
+const MAX_ROWS = 400;
+
+export function SchoolManager({ open, sheet, schools, regions, regionKind, hidden, onSetHidden, onLocate, onCopyLink, onClose }: Props) {
   const { lang, t } = useWords();
   const [query, setQuery] = useState('');
   const [view, setView] = useState<View>('all');
   const [governorate, setGovernorate] = useState('');
+  // Another country's list starts unfiltered.
+  useEffect(() => {
+    setGovernorate('');
+    setQuery('');
+  }, [regions]);
 
   const fuse = useMemo(
     () =>
@@ -52,7 +63,8 @@ export function SchoolManager({ open, sheet, schools, hidden, onSetHidden, onLoc
     return () => removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  const shownCount = schools.length - hidden.size;
+  const hiddenHere = useMemo(() => schools.filter((s) => hidden.has(s.id)).length, [hidden, schools]);
+  const shownCount = schools.length - hiddenHere;
   const listHidden = list.filter((s) => hidden.has(s.id)).length;
   const filtered = Boolean(query.trim() || governorate || view !== 'all');
   // Slides in from the edge it sits on, which flips in Arabic.
@@ -112,20 +124,20 @@ export function SchoolManager({ open, sheet, schools, hidden, onSetHidden, onLoc
                     className={`rounded-[10px] px-2.5 py-1 text-[12.5px] transition-colors ${view === v ? 'bg-line-strong text-ink' : 'text-ink-muted hover:text-ink'}`}
                   >
                     {t.views[v]}
-                    {v === 'hidden' && hidden.size > 0 && <span className="tabular ms-1">{hidden.size.toLocaleString('en-US')}</span>}
+                    {v === 'hidden' && hiddenHere > 0 && <span className="tabular ms-1">{hiddenHere.toLocaleString('en-US')}</span>}
                   </button>
                 ))}
               </div>
               <select
                 value={governorate}
                 onChange={(e) => setGovernorate(e.target.value)}
-                aria-label={t.groups.governorates}
+                aria-label={t.regions[regionKind]}
                 className="h-8 min-w-0 flex-1 cursor-pointer rounded-xl border border-line-strong bg-transparent px-2 text-[12.5px] text-ink-muted outline-none"
               >
-                <option value="">{t.allGovernorates}</option>
-                {Object.entries(GOVERNORATES).map(([key, g]) => (
+                <option value="">{t.allRegions[regionKind]}</option>
+                {regions.map((key) => (
                   <option key={key} value={key}>
-                    {lang === 'ar' ? g.ar : g.en}
+                    {regionNames(key)[lang]}
                   </option>
                 ))}
               </select>
@@ -160,9 +172,10 @@ export function SchoolManager({ open, sheet, schools, hidden, onSetHidden, onLoc
                 {view === 'hidden' ? t.emptyHidden : t.emptyFilter}
               </li>
             )}
-            {list.map((s) => (
+            {list.slice(0, MAX_ROWS).map((s) => (
               <SchoolRow key={s.id} school={s} on={!hidden.has(s.id)} onToggle={(on) => onSetHidden([s.id], !on)} onLocate={onLocate} />
             ))}
+            {list.length > MAX_ROWS && <li className="px-4 py-4 text-center text-[12px] text-ink-faint">{t.listCapped(MAX_ROWS)}</li>}
           </ul>
 
           <footer className="flex items-center justify-between gap-3 border-t border-line px-5 py-3">

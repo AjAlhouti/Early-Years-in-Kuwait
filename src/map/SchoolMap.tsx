@@ -6,10 +6,12 @@ import { TripsLayer } from '@deck.gl/geo-layers';
 import type { PickingInfo } from '@deck.gl/core';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import governoratesRaw from '../../data/geo/kuwait-governorates.geojson?raw';
-import { buildStyle } from './style';
+import { KUWAIT_OUTLINE, buildStyle, outsideMask, themePaint } from './style';
+import { CountryLabels } from './CountryLabels';
 import { KINDS, ORIGIN } from '../lib/meta';
+import { COUNTRIES, COUNTRY_ORDER, GULF_BOUNDS, SUMMARY, boundsOfCountry, type Place } from '../lib/countries';
 import { buildPulses, distanceKm, type Network } from '../lib/network';
-import type { MapTheme, School } from '../lib/types';
+import type { CountryCode, MapTheme, School } from '../lib/types';
 import type { Lang } from '../lib/i18n';
 import { type Coverage, type HexStat, type Lens, HEX_RADIUS_M, RAMPS } from '../lib/coverage';
 
@@ -23,16 +25,28 @@ import('maplibre-gl')
   .catch(() => {});
 
 export const KUWAIT_VIEW = { longitude: 47.82, latitude: 29.27, zoom: 9.35, pitch: 38, bearing: -8 };
-export const GULF_VIEW = { longitude: 49.6, latitude: 27.4, zoom: 5.1, pitch: 0, bearing: 0 };
+// The intro opens on the whole Earth and comes down to Kuwait.
+export const SPACE_VIEW = { longitude: 8, latitude: 12, zoom: 2.15, pitch: 0, bearing: 0 };
 export const INTRO_SECONDS = 4;
-// West, south, east, north — keeps the camera around the northern Gulf.
-const MAX_BOUNDS: [number, number, number, number] = [42.5, 24.5, 53.5, 32.5];
+// Below this zoom the Gulf overview shows a column per hexagon; above it, every school.
+const OVERVIEW_ZOOM: [number, number] = [6.3, 7.4];
+// Circumradius of the overview hexagons (scripts/scrape/build-gulf.mjs) and the column height per √school.
+const BIN_RADIUS_M = 20000;
+const BIN_HEIGHT_M = 15000;
+
+type Outlines = Record<CountryCode, GeoJSON.MultiPolygon>;
+// A hexagon with one or two schools is a village; from this far out it would only be noise.
+const OVERVIEW_BINS = Object.fromEntries(COUNTRY_ORDER.map((cc) => [cc, SUMMARY[cc].bins.filter((b) => b[2] >= 3)])) as Record<CountryCode, [number, number, number][]>;
 
 type RGB = [number, number, number];
 type RGBA = [number, number, number, number];
 
 const shortName = (name: string) => (name.length > 36 ? `${name.slice(0, 34).trimEnd()}…` : name);
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const smoothstep = (a: number, b: number, v: number) => {
+  const x = clamp01((v - a) / (b - a));
+  return x * x * (3 - 2 * x);
+};
 // Overshoots slightly, so each school "pops" into place.
 const easeOutBack = (x: number) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2;
 // Dot radius in pixels for a zoom level: fine grain at country scale, larger in a neighbourhood.
@@ -84,6 +98,21 @@ interface Props {
   coverage: Coverage | null;
   lens: Lens;
   onHexHover: (hex: HexStat | null, x: number, y: number) => void;
+  /** One country, or the whole Gulf. */
+  place: Place;
+  /** Countries switched on for the Gulf overview. */
+  enabled: Set<CountryCode>;
+  /** Countries whose schools have arrived; until then their overview columns stand in. */
+  loaded: Set<CountryCode>;
+  /** Schools per country as currently counted, for the overview labels. */
+  countryCounts: Record<CountryCode, number>;
+  hoveredCountry: CountryCode | null;
+  onCountryHover: (country: CountryCode | null) => void;
+  onCountry: (country: CountryCode) => void;
+  /** Seconds (from `performance.now()`) from when the overview's countries rise one after another. */
+  revealAt: number | null;
+  /** Phones: country labels show names only. */
+  compact: boolean;
 }
 
 const hexToRgb = (hex: string): RGB => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as RGB;
@@ -94,14 +123,40 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
   const {
     schools, network, theme, lang, showWeave, showPulses, governorate, hoveredId, selectedId,
     introStartedAt, skipIntro, onHover, onSelect, onLoad, coverage, lens, onHexHover,
+    place, enabled, loaded, countryCounts, hoveredCountry, onCountryHover, onCountry, revealAt, compact,
   } = props;
   const mapRef = useRef<MapRef | null>(null);
   const reducedMotion = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const time = useClock(!reducedMotion);
-  const [zoom, setZoom] = useState(skipIntro ? KUWAIT_VIEW.zoom : GULF_VIEW.zoom);
+  const [zoom, setZoom] = useState(skipIntro ? KUWAIT_VIEW.zoom : SPACE_VIEW.zoom);
   const mapStyle = useMemo(() => buildStyle(theme, lang), [theme, lang]);
+  const paint = themePaint(theme);
   const dark = theme !== 'day';
   const pearl: RGB = dark ? [243, 237, 226] : [59, 51, 42];
+  const overview = place === 'gulf';
+
+  // The other countries' outlines are only needed once the map leaves Kuwait: fetched separately.
+  const [outlines, setOutlines] = useState<Outlines | null>(null);
+  useEffect(() => {
+    let alive = true;
+    import('../data/gulf-outlines.json').then((mod) => {
+      if (!alive) return;
+      const collection = mod.default as unknown as GeoJSON.FeatureCollection<GeoJSON.MultiPolygon, { cc: CountryCode }>;
+      const byCountry = Object.fromEntries(collection.features.map((f) => [f.properties.cc, f.geometry])) as Outlines;
+      setOutlines({ ...byCountry, kw: KUWAIT_OUTLINE });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const outlineOf = (cc: CountryCode) => (cc === 'kw' ? KUWAIT_OUTLINE : outlines?.[cc] ?? null);
+  // Everything beyond the countries in view is dimmed.
+  const maskData = useMemo(() => {
+    const inside = (overview ? COUNTRY_ORDER.filter((cc) => enabled.has(cc)) : [place as CountryCode])
+      .map((cc) => (cc === 'kw' ? KUWAIT_OUTLINE : outlines?.[cc]))
+      .filter((g): g is GeoJSON.MultiPolygon => Boolean(g));
+    return outsideMask(inside);
+  }, [enabled, outlines, overview, place]);
 
   // Intro clock: schools ripple out from Kuwait City, the weave follows them.
   const now = performance.now() / 1000;
@@ -121,7 +176,7 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
 
   const pulses = useMemo(() => {
     const loop = 40;
-    const walks = buildPulses(schools, network, Math.min(70, Math.round(schools.length / 12)), loop);
+    const walks = buildPulses(schools, network, Math.min(240, Math.round(schools.length / 12)), loop);
     // Each walk appears twice, one loop apart, so it wraps seamlessly when the clock restarts.
     return { loop, data: walks.flatMap((w) => [w, { ...w, timestamps: w.timestamps.map((t) => t - loop) }]) };
   }, [schools, network]);
@@ -161,8 +216,53 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
   const ramp = COVERAGE_RAMPS[dark ? 'dark' : 'light'];
   const extruded = lens === 'perSchool';
 
+  // ---- Gulf overview: a column of light per hexagon, one layer per country ----
+  // In the overview, schools give way to the columns when the map is far out. A country opened
+  // before its schools have arrived shows its columns until they do.
+  const far = 1 - smoothstep(OVERVIEW_ZOOM[0], OVERVIEW_ZOOM[1], zoom);
+  const dots = overview ? 1 - far : 1;
+  const levels = useRef<Record<CountryCode, number>>({ kw: 0, sa: 0, ae: 0, qa: 0, bh: 0, om: 0 });
+  const lastFrame = useRef(now);
+  const dt = Math.min(0.1, Math.max(0, now - lastFrame.current));
+  lastFrame.current = now;
+  COUNTRY_ORDER.forEach((cc, i) => {
+    let target = 0;
+    if (overview) target = enabled.has(cc) && (revealAt === null || now >= revealAt + i * 0.42) ? (loaded.has(cc) || cc === 'kw' ? far : 1) : 0;
+    else if (place === cc && cc !== 'kw' && !loaded.has(cc)) target = 1;
+    const current = levels.current[cc];
+    levels.current[cc] = reducedMotion ? target : Math.abs(target - current) < 0.002 ? target : current + (target - current) * (1 - Math.exp(-dt * 5));
+  });
+
+  // Schools pop in when the map moves to another country or its schools arrive.
+  const [dataSince, setDataSince] = useState(0);
+  const hasSchools = schools.length > 0;
+  useEffect(() => setDataSince(performance.now() / 1000), [place, hasSchools]);
+  const pop = reducedMotion || introPhase !== 'after' ? 1 : easeOutBack(clamp01((now - dataSince) / 0.7));
+
+  const skyline = COUNTRY_ORDER.filter((cc) => levels.current[cc] > 0.004).map((cc) => {
+    const level = levels.current[cc];
+    const color = COUNTRIES[cc].color[dark ? 'dark' : 'light'];
+    const lit = hoveredCountry === cc;
+    return new ColumnLayer<[number, number, number]>({
+      id: `skyline-${cc}`,
+      ...UNDER_LABELS,
+      data: OVERVIEW_BINS[cc],
+      diskResolution: 6,
+      radius: BIN_RADIUS_M,
+      coverage: 0.74,
+      extruded: true,
+      getPosition: (b) => [b[0], b[1]],
+      getElevation: (b) => Math.sqrt(b[2]),
+      elevationScale: BIN_HEIGHT_M * easeOutCubic(level),
+      getFillColor: [...color, cc === 'kw' ? 250 : lit ? 245 : 215] as RGBA,
+      opacity: Math.min(1, level * 1.6),
+      material: { ambient: 0.62, diffuse: 0.5, shininess: 24, specularColor: [70, 70, 70] },
+      updateTriggers: { getFillColor: [dark, lit] },
+    });
+  });
+
   const layers = [
-    new GeoJsonLayer({
+    place === 'kw' && new GeoJsonLayer({
       id: 'governorates',
         ...UNDER_LABELS,
         parameters: NO_DEPTH,
@@ -195,10 +295,13 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
         material: { ambient: 0.5, diffuse: 0.65, shininess: 20, specularColor: [50, 50, 50] },
         updateTriggers: { getFillColor: [lens, dark] },
       }),
+    ...skyline,
     showWeave &&
       !coverage &&
+      dots > 0.02 &&
       new TripsLayer({
         id: 'weave',
+        opacity: dots,
         ...UNDER_LABELS,
         parameters: NO_DEPTH,
         data: network.edges,
@@ -223,6 +326,7 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
     showWeave &&
       showPulses &&
       !coverage &&
+      dots > 0.5 &&
       introPhase === 'after' &&
       !reducedMotion &&
       new TripsLayer({
@@ -242,8 +346,10 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
         opacity: dark ? 0.85 : 0.7,
       }),
     !coverage &&
+      dots > 0.02 &&
       new ScatterplotLayer<School>({
       id: 'schools-glow',
+      opacity: dots,
       billboard: true,
         ...UNDER_LABELS,
         parameters: NO_DEPTH,
@@ -251,12 +357,13 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
       getPosition: (s) => [s.lng, s.lat],
       getRadius: (_, { index }) => appear(index),
       radiusUnits: 'pixels',
-      radiusScale: radius * (zoom < 11 ? 1.9 : 2.5),
+      radiusScale: radius * (zoom < 11 ? 1.9 : 2.5) * pop,
       getFillColor: (s, { index }) => [...KINDS[s.kind].color, Math.round(schoolAlpha(s, index) * (dark ? 0.16 : 0.12))] as RGBA,
       updateTriggers: { getRadius: radiusTrigger, getFillColor: colorTriggers },
     }),
-    new ScatterplotLayer<School>({
+    dots > 0.02 && new ScatterplotLayer<School>({
       id: 'schools',
+      opacity: dots,
       billboard: true,
         ...UNDER_LABELS,
         parameters: NO_DEPTH,
@@ -266,7 +373,7 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
       getRadius: (_, { index }) => appear(index) * (index === focusIndex ? 1.5 : 1),
       radiusUnits: 'pixels',
       // In the coverage view schools become small pearl pins so the amber scale reads on its own.
-      radiusScale: coverage ? radius * 0.7 : radius,
+      radiusScale: (coverage ? radius * 0.7 : radius) * pop,
       getFillColor: (s, { index }) => (coverage ? [...pearl, 235] : [...KINDS[s.kind].color, schoolAlpha(s, index)]) as RGBA,
       stroked: true,
       getLineColor: dark ? [20, 18, 15, 210] : [255, 252, 245, 230],
@@ -294,6 +401,13 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
   const pick = (info: PickingInfo) => (info.layer?.id === 'schools' ? (info.object as School) : null);
   const pickHex = (info: PickingInfo) => (info.layer?.id === 'coverage' ? (info.object as HexStat) : null);
 
+  // Countries can be pointed at and opened from the overview while the map is far out.
+  const countriesClickable = overview && far > 0.5;
+  const countryAt = (features?: { layer: { id: string } }[]) => {
+    const id = features?.[0]?.layer.id;
+    return id?.startsWith('country-fill-') ? (id.slice('country-fill-'.length) as CountryCode) : null;
+  };
+
   return (
     <Map
       ref={(instance) => {
@@ -301,20 +415,83 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
         if (typeof ref === 'function') ref(instance);
         else if (ref) ref.current = instance;
       }}
-      initialViewState={skipIntro ? KUWAIT_VIEW : GULF_VIEW}
+      initialViewState={
+        // With no intro the map opens straight on the place asked for (a link to the Gulf or a country).
+        !skipIntro ? SPACE_VIEW : place === 'kw' ? KUWAIT_VIEW : { bounds: place === 'gulf' ? GULF_BOUNDS : boundsOfCountry(place), fitBoundsOptions: { padding: 60 } }
+      }
       mapStyle={mapStyle}
-      minZoom={4.5}
+      minZoom={1.4}
       maxZoom={18.5}
       maxPitch={70}
-      maxBounds={MAX_BOUNDS}
       attributionControl={{ compact: true }}
+      interactiveLayerIds={countriesClickable ? COUNTRY_ORDER.map((cc) => `country-fill-${cc}`) : []}
       onLoad={(e) => {
         if (import.meta.env.DEV) Object.assign(window, { __map: e.target });
         onLoad();
       }}
       onMove={(e) => setZoom(e.viewState.zoom)}
+      onMouseMove={(e) => {
+        if (!countriesClickable) return;
+        const cc = countryAt(e.features);
+        if (cc !== hoveredCountry) onCountryHover(cc);
+        e.target.getCanvas().style.cursor = cc ? 'pointer' : '';
+      }}
+      onMouseOut={() => hoveredCountry && onCountryHover(null)}
+      onClick={(e) => {
+        const cc = countriesClickable ? countryAt(e.features) : null;
+        if (cc) onCountry(cc);
+      }}
       style={{ position: 'absolute', inset: 0 }}
     >
+      <Source id="outside" type="geojson" data={maskData}>
+        <Layer id="outside" type="fill" beforeId="border" paint={{ 'fill-color': paint.outside, 'fill-opacity': paint.outsideOpacity }} />
+      </Source>
+      {COUNTRY_ORDER.map((cc) => {
+        const geometry = outlineOf(cc);
+        if (!geometry) return null;
+        const { css, phase } = COUNTRIES[cc];
+        const color = COUNTRIES[cc].color[dark ? 'dark' : 'light'];
+        const rgb = `rgb(${color.join(' ')})`;
+        const on = overview ? enabled.has(cc) : place === cc;
+        const lit = hoveredCountry === cc;
+        // Kuwait on its own keeps its quiet coastline glow; everywhere else the outline carries the
+        // colour code: a solid pearl line for today, a dashed cool line for the next phase.
+        const alone = !overview && cc === 'kw';
+        const tint = overview && on ? (phase === 'now' ? 0.1 : dark ? 0.13 : 0.16) * (lit ? 1.9 : 1) : 0;
+        return (
+          <Source key={cc} id={`country-${cc}`} type="geojson" data={{ type: 'Feature', properties: { css }, geometry }}>
+            <Layer
+              id={`country-fill-${cc}`}
+              type="fill"
+              beforeId="border"
+              paint={{ 'fill-color': rgb, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 6.5, tint, 9, tint * 0.3] }}
+            />
+            <Layer
+              id={`country-glow-${cc}`}
+              type="line"
+              beforeId="water-names"
+              paint={{
+                'line-color': alone ? paint.coast : rgb,
+                'line-opacity': alone ? 0.06 : on ? (lit ? 0.42 : 0.24) : 0,
+                'line-width': alone ? 9 : ['interpolate', ['linear'], ['zoom'], 4, 6, 8, 12],
+                'line-blur': alone ? 8 : ['interpolate', ['linear'], ['zoom'], 4, 6, 8, 11],
+              }}
+            />
+            <Layer
+              id={`country-line-${cc}`}
+              type="line"
+              beforeId="water-names"
+              layout={{ 'line-join': 'round' }}
+              paint={{
+                'line-color': on ? rgb : paint.coast,
+                'line-opacity': alone ? 0 : on ? 0.9 : overview ? 0.16 : 0,
+                'line-width': ['interpolate', ['linear'], ['zoom'], 4, lit ? 1.6 : 1.1, 9, 1.8],
+                ...(phase === 'next' && { 'line-dasharray': [3, 2.2] }),
+              }}
+            />
+          </Source>
+        );
+      })}
       <Source id="school-labels" type="geojson" data={labelData}>
         <Layer
           id="school-labels"
@@ -345,12 +522,25 @@ export const SchoolMap = forwardRef<MapRef, Props>(function SchoolMap(props, ref
           const school = pick(info);
           const hex = school ? null : pickHex(info);
           const canvas = mapRef.current?.getCanvas();
-          if (canvas) canvas.style.cursor = school ? 'pointer' : '';
+          if (canvas && !countriesClickable) canvas.style.cursor = school ? 'pointer' : '';
           onHover(school, info.x, info.y);
           onHexHover(hex, info.x, info.y);
         }}
         onClick={(info) => onSelect(pick(info))}
       />
+      {overview && (
+        <CountryLabels
+          lang={lang}
+          visible={far > 0.5}
+          enabled={enabled}
+          counts={countryCounts}
+          hovered={hoveredCountry}
+          revealAt={revealAt}
+          compact={compact}
+          onHover={onCountryHover}
+          onOpen={onCountry}
+        />
+      )}
     </Map>
   );
 });
